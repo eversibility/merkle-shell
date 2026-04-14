@@ -23,8 +23,20 @@ hash_dir() {
       -not -path "./.msh/*" \
       -type f -print0 \
     | sort -z \
-    | xargs -0 sha256sum 2>/dev/null \
-    | sha256sum \
+    | xargs -0 -I{} sh -c '
+        if stat -c "%a" "$1" >/dev/null 2>&1; then
+          printf "%s " "$(stat -c "%a" "$1")"
+        else
+          printf "%s " "$(stat -f "%Lp" "$1")"
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+          sha256sum "$1"
+        else
+          shasum -a 256 "$1"
+        fi
+      ' _ {} \
+    2>/dev/null \
+    | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi \
     | cut -c1-64
   )
 }
@@ -72,26 +84,14 @@ else
   copy_into "$PWD" "$SIM_DIR"
 fi
 
-@bwrap@ \
-  --die-with-parent \
-  --unshare-net \
-  --tmpfs / \
-  --dir /tmp \
-  --dir /var \
-  --tmpfs /tmp \
-  --tmpfs /var/tmp \
-  --ro-bind /nix/store /nix/store \
-  --bind /nix/var/nix /nix/var/nix \
-  --bind "$SIM_DIR" /home/msh \
-  --bind "$REPO_DIR" /msh-repo \
-  --ro-bind @nixBin@ /bin \
-  --ro-bind "$SELF_DIR" /msh-bin \
-  --ro-bind @initScript@ /msh-init \
-  --proc /proc \
-  --dev /dev \
-  --dir /home \
-  --chdir /home/msh \
-  @bashBin@ --init-file /msh-init
+INIT_HASH=$(hash_dir "$SIM_DIR")
+INIT_REF=$(GIT_DIR="$REPO_DIR" git rev-parse "refs/states/$INIT_HASH" 2>/dev/null || true)
+
+export MSH_WORK_DIR="$SIM_DIR"
+export MSH_REPO_DIR="$REPO_DIR"
+
+cd "$SIM_DIR"
+HOME="$SIM_DIR" @bashBin@ --init-file @initScript@
 
 FINAL=$(hash_dir "$SIM_DIR")
 
@@ -101,7 +101,11 @@ if ! GIT_DIR="$REPO_DIR" git rev-parse --verify "refs/states/$FINAL" >/dev/null 
   export GIT_COMMITTER_NAME=msh
   export GIT_COMMITTER_EMAIL=msh@localhost
   GIT_DIR="$REPO_DIR" GIT_WORK_TREE="$SIM_DIR" git add -A
+  PARENT_ARGS=()
+  if [ -n "$INIT_REF" ]; then
+    PARENT_ARGS=(-p "$INIT_REF")
+  fi
   TREE=$(GIT_DIR="$REPO_DIR" GIT_WORK_TREE="$SIM_DIR" git write-tree)
-  COMMIT=$(GIT_DIR="$REPO_DIR" git commit-tree "$TREE" -m "state $FINAL")
+  COMMIT=$(GIT_DIR="$REPO_DIR" git commit-tree "$TREE" "${PARENT_ARGS[@]}" -m "state $FINAL")
   GIT_DIR="$REPO_DIR" git update-ref "refs/states/$FINAL" "$COMMIT"
 fi

@@ -80,8 +80,20 @@ hash_dir() {
       -not -path "./.msh/*" \
       -type f -print0 \
     | sort -z \
-    | xargs -0 sha256sum 2>/dev/null \
-    | sha256sum \
+    | xargs -0 -I{} sh -c '
+        if stat -c "%a" "$1" >/dev/null 2>&1; then
+          printf "%s " "$(stat -c "%a" "$1")"
+        else
+          printf "%s " "$(stat -f "%Lp" "$1")"
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+          sha256sum "$1"
+        else
+          shasum -a 256 "$1"
+        fi
+      ' _ {} \
+    2>/dev/null \
+    | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi \
     | cut -c1-64
   )
 }
@@ -463,6 +475,23 @@ test_state_idempotent_store() {
   teardown
 }
 
+test_hash_dir_permissions_affect_hash() {
+  echo "== hash_dir: different permissions produce different hash =="
+  setup
+  local d1="$TEST_TMPDIR/p1" d2="$TEST_TMPDIR/p2"
+  mkdir -p "$d1" "$d2"
+  echo "same" > "$d1/file"
+  echo "same" > "$d2/file"
+  chmod 644 "$d1/file"
+  chmod 755 "$d2/file"
+
+  local h1 h2
+  h1=$(hash_dir "$d1")
+  h2=$(hash_dir "$d2")
+  assert_ne "different permissions -> different hash" "$h1" "$h2"
+  teardown
+}
+
 test_hash_content_addressed() {
   echo "== hash_dir: identical content in different directories produces same hash =="
   setup
@@ -495,6 +524,49 @@ test_hash_hex_chars_only() {
   else
     FAIL=$((FAIL + 1))
     echo "  FAIL: hash is hex only (got: $h)"
+  fi
+  teardown
+}
+
+test_state_parent_references() {
+  echo "== state: commits reference previous state as parent =="
+  setup
+  local work_dir="$TEST_TMPDIR/work"
+  local repo_dir="$TEST_TMPDIR/repo.git"
+  mkdir -p "$work_dir"
+  git init --bare "$repo_dir" >/dev/null 2>&1
+
+  export GIT_AUTHOR_NAME=msh GIT_AUTHOR_EMAIL=msh@localhost
+  export GIT_COMMITTER_NAME=msh GIT_COMMITTER_EMAIL=msh@localhost
+
+  # state 1 (no parent)
+  echo "v1" > "$work_dir/file.txt"
+  local h1
+  h1=$(hash_dir "$work_dir")
+  GIT_DIR="$repo_dir" GIT_WORK_TREE="$work_dir" git add -A >/dev/null 2>&1
+  TREE=$(GIT_DIR="$repo_dir" GIT_WORK_TREE="$work_dir" git write-tree 2>/dev/null)
+  COMMIT1=$(GIT_DIR="$repo_dir" git commit-tree "$TREE" -m "state $h1" 2>/dev/null)
+  GIT_DIR="$repo_dir" git update-ref "refs/states/$h1" "$COMMIT1" 2>/dev/null
+
+  # state 2 with parent
+  echo "v2" > "$work_dir/file.txt"
+  local h2
+  h2=$(hash_dir "$work_dir")
+  GIT_DIR="$repo_dir" GIT_WORK_TREE="$work_dir" git add -A >/dev/null 2>&1
+  TREE=$(GIT_DIR="$repo_dir" GIT_WORK_TREE="$work_dir" git write-tree 2>/dev/null)
+  COMMIT2=$(GIT_DIR="$repo_dir" git commit-tree "$TREE" -p "$COMMIT1" -m "state $h2" 2>/dev/null)
+  GIT_DIR="$repo_dir" git update-ref "refs/states/$h2" "$COMMIT2" 2>/dev/null
+
+  # verify parent of commit2 is commit1
+  local parent
+  parent=$(GIT_DIR="$repo_dir" git rev-parse "$COMMIT2^" 2>/dev/null)
+  assert_eq "commit2 parent is commit1" "$COMMIT1" "$parent"
+
+  # verify commit1 has no parent
+  if ! GIT_DIR="$repo_dir" git rev-parse "$COMMIT1^" >/dev/null 2>&1; then
+    PASS=$((PASS + 1)); echo "  PASS: first commit has no parent"
+  else
+    FAIL=$((FAIL + 1)); echo "  FAIL: first commit has no parent"
   fi
   teardown
 }
@@ -602,6 +674,7 @@ test_hash_dir_empty
 test_hash_dir_empty_deterministic
 test_hash_dir_subdirectories
 test_hash_dir_only_files
+test_hash_dir_permissions_affect_hash
 test_hash_content_addressed
 test_hash_hex_chars_only
 test_copy_into_basic
@@ -614,6 +687,7 @@ test_state_not_found
 test_multiple_states
 test_state_idempotent_store
 test_state_with_file_additions_and_deletions
+test_state_parent_references
 test_prompt_formatting
 
 echo

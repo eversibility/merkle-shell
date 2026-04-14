@@ -12,7 +12,7 @@
         pkgs = nixpkgs.legacyPackages.${system};
 
         runtimePath = pkgs.lib.makeBinPath [
-          pkgs.coreutils pkgs.bubblewrap pkgs.bash pkgs.nix
+          pkgs.coreutils pkgs.bash
           pkgs.gnused pkgs.findutils pkgs.gnugrep pkgs.git
         ];
 
@@ -21,9 +21,7 @@
         msh = pkgs.replaceVars ./scripts/msh.sh {
           runtimePath = runtimePath;
           initScript = initScript;
-          bwrap = "${pkgs.bubblewrap}/bin/bwrap";
           bashBin = "${pkgs.bash}/bin/bash";
-          nixBin = "${pkgs.nix}/bin";
         };
       in {
         default = pkgs.runCommand "msh" {} ''

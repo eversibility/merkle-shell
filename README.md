@@ -14,13 +14,14 @@ A sandboxed shell where every filesystem state is content-addressed. Each time y
 
 ## How it works
 
-1. `msh` copies your current directory into a tmpdir and drops you into a [bubblewrap](https://github.com/containers/bubblewrap) sandbox (no network, isolated filesystem).
-2. After each command completes (prompt rerenders), the working directory is hashed (SHA-256 of all file contents) and the result is stored as a git thow hhree under `refs/states/<hash>` in a bare repo at `.msh/data/repo.git`.
+1. `msh` copies your current directory into a tmpdir and drops you into a shell session.
+2. After each command completes (prompt rerenders), the working directory is hashed (SHA-256 of all file contents) and the result is stored as a git tree under `refs/states/<hash>` in a bare repo at `.msh/data/repo.git`.
 3. Your prompt shows the current hash: `a1b2c3d4e5f6 ~/$`
 4. Exit the shell and run `msh <hash>` to restore that exact filesystem.
 
 ## Requirements
 
+- Linux or macOS
 - [Nix](https://nixos.org/download/) with flakes enabled
 
 ## Installation
