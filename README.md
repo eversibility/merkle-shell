@@ -12,6 +12,12 @@ $ msh
 
 A sandboxed shell where every filesystem state is content-addressed. Each time your prompt renders, `msh` hashes the working directory and stores the tree as a git ref keyed by its hash. You can return to any prior state by passing its hash.
 
+## Try it
+
+```sh
+docker run -it --rm nixos/nix sh -c "nix --extra-experimental-features 'nix-command flakes' profile add github:eversibility/merkle-shell && mkdir test && cd test && msh"
+```
+
 ## How it works
 
 1. `msh` copies your current directory into a tmpdir and drops you into a shell session.
@@ -19,16 +25,10 @@ A sandboxed shell where every filesystem state is content-addressed. Each time y
 3. Your prompt shows the current hash: `a1b2c3d4e5f6 ~/$`
 4. Exit the shell and run `msh <hash>` to restore that exact filesystem.
 
+
 ## Requirements
 
-- Linux or macOS
 - [Nix](https://nixos.org/download/) with flakes enabled
-
-## Installation
-
-```sh
-nix add msh github:eversibility/merkle-shell
-```
 
 ## Usage
 
