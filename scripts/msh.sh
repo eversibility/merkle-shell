@@ -17,27 +17,36 @@ hash_dir() {
   (
     cd "$1" || exit
 
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha_cmd=( sha256sum )
+    else
+      sha_cmd=( shasum -a 256 )
+    fi
+
+    if stat -c '%a' . >/dev/null 2>&1; then
+      stat_args=( -c '%a' )
+    else
+      stat_args=( -f '%Lp' )
+    fi
+
+    list=$(mktemp)
+
     find . \
       -mindepth 1 \
       -not -path "./.git/*" \
       -not -path "./.msh/*" \
       -type f -print0 \
-    | sort -z \
-    | xargs -0 -I{} sh -c '
-        if stat -c "%a" "$1" >/dev/null 2>&1; then
-          printf "%s " "$(stat -c "%a" "$1")"
-        else
-          printf "%s " "$(stat -f "%Lp" "$1")"
-        fi
-        if command -v sha256sum >/dev/null 2>&1; then
-          sha256sum "$1"
-        else
-          shasum -a 256 "$1"
-        fi
-      ' _ {} \
-    2>/dev/null \
-    | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi \
-    | cut -c1-64
+    | sort -z > "$list"
+
+    {
+      if [ -s "$list" ]; then
+        paste -d ' ' \
+          <(xargs -0 -a "$list" stat "${stat_args[@]}" 2>/dev/null) \
+          <(xargs -0 -a "$list" "${sha_cmd[@]}" 2>/dev/null)
+      fi
+    } | "${sha_cmd[@]}" | cut -c1-64
+
+    rm -f "$list"
   )
 }
 
